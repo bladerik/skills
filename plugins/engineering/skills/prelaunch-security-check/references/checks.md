@@ -1,10 +1,10 @@
-# The 16 checks
+# The 18 checks
 
 Reference for `prelaunch-security-check`. For each check: look in the places listed, decide `OK`,
 `Problem`, `Could not verify` or `Not applicable`, and keep the evidence. The rules in `SKILL.md`
 (read-only, never print a secret, only this project, no invented findings) apply to every check here.
 
-Contents: A. Access and data (1–3) · B. Input (4–7) · C. Abuse (8–11) · D. Deploy and operations (12–16)
+Contents: A. Access and data (1–3) · B. Input (4–7) · C. Abuse (8–11) · D. Deploy and operations (12–18)
 
 ## A. Access and data
 
@@ -20,7 +20,7 @@ Contents: A. Access and data (1–3) · B. Input (4–7) · C. Abuse (8–11) ·
   (no `allow read, write: if true`)? Is the Admin SDK used only on the server?
 - Admin functions: is the role checked on the server on every call?
 
-**2. Keys are not in the browser; a leaked key is revoked and replaced at the provider**
+**2. Keys are not in the browser or in git; a leaked key is revoked and replaced at the provider**
 - Search the working tree and the git history for hard-coded passwords, API keys, tokens, private keys,
   connection strings (common prefixes such as `sk-`, `sk_live_`, `AKIA`, `ghp_`, `xoxb-`, `-----BEGIN`,
   `service_role`). Follow rule 2: output paths, line numbers and commits only. For the working tree use
@@ -37,20 +37,40 @@ Contents: A. Access and data (1–3) · B. Input (4–7) · C. Abuse (8–11) ·
 - Check which environment variables are exposed to the client bundle (`NEXT_PUBLIC_`, `VITE_`, `PUBLIC_`,
   `REACT_APP_`, `NUXT_PUBLIC_`) and whether any of them is a secret.
 - Is `.env` in `.gitignore` (`git check-ignore`)? Was it ever committed (`git log --all --format=%h -- .env`)?
+- Copies of `.env` are the common leak. Duplicating the file in an editor makes `.env copy`, `.env (1)`,
+  `.env~` or `backup.env`, and the usual rules `.env` or `.env.*` do not match them (a space is not a dot).
+  In a test where an AI agent built the same app 12 times, such a copy would have been committed in all 12,
+  and 8 independent AI code reviews missed it. Recommend `.env*` and `*.env` with the exception
+  `!.env.example`, and an `.env.example` that holds key names only, no values. Check with
+  `git check-ignore -v '.env copy' '.env (1)' '.env~' backup.env` (it works for names that do not exist) and
+  list real copies in the working tree by name only (`git ls-files --others --exclude-standard | grep -i env`);
+  never open them.
+- Recommend a secret scan before commit and in CI (gitleaks or trufflehog) and GitHub push protection.
+  Say what push protection does not do: it only blocks keys of a known format, not the user's own passwords,
+  and nothing stops a manual push from the editor.
 - Any secret that reached a public place (git history of a public repo, client bundle, a log) must be
   **revoked at the provider and replaced with a new one**. Deleting the line or rewriting history is not enough; the old key stays valid until it is revoked. Say this explicitly.
 - Publishable keys (Supabase anon key, Stripe publishable key, public analytics IDs) are fine in the
   browser if check 1 holds.
 
 **3. Nothing sensitive is publicly reachable** (OWASP A02, security misconfiguration)
-- Files served from the web root or the static/public folder: `.env`, `.git`, database dumps and backups
-  (`*.sql`, `*.sqlite`, `*.bak`, `*.zip`), logs.
+- Files served from the web root or the static/public folder: `.env` and its copies (`.env.bak`,
+  `.env.backup`, `.env.old`), `.git`, database dumps and backups (`*.sql`, `*.sqlite`, `*.bak`, `*.zip`),
+  logs, agent instruction files (`CLAUDE.md`, `AGENTS.md`: bots request them, and some people keep
+  passwords there).
+- Bots find a new site within a minute through Certificate Transparency logs, even on an unguessable
+  subdomain that was never published. In one trap the first bot came within a minute, the first `/.env`
+  request after 58 minutes, and over 1 000 of 2 000 requests in the first week looked for secret files.
 - Debug and test pages, `phpinfo`, admin panels and dashboards without authentication.
 - Public API docs and source maps are not a problem by themselves; judge them by content (internal
   endpoints, secrets, comments that reveal something sensitive).
 - Server and container config: which ports are published to the internet. Docker publishes ports past
   host firewalls such as ufw; ports should bind to `127.0.0.1` or stay on an internal network.
 - Debug mode switched off in production config. Default credentials changed. Storage buckets not public by accident.
+- Code review cannot see the server or the hosting. Recommend an automatic check after every deploy (in CI
+  or a post-deploy step) that requests `/.env` and its copies, `/.git/config`, `/CLAUDE.md`, `/AGENTS.md` and
+  backups on the live address and fails the deploy if any returns content. The manual version goes under
+  "Test it yourself".
 
 ## B. Input
 
@@ -126,6 +146,11 @@ Contents: A. Access and data (1–3) · B. Input (4–7) · C. Abuse (8–11) ·
   endpoint directly.
 - Bot protection is a complement, never a replacement for a server-side rate limit: even when wired
   correctly it lowers the risk but does not remove it (paid solving services exist).
+- Where does the app run, and where does it take the client IP from? Behind Cloudflare or another proxy,
+  the app sees the proxy's IP: either everyone shares one limit, or, if it reads `X-Forwarded-For` blindly,
+  an attacker sets any IP. The IP must come from the header set by that proxy (for example
+  `CF-Connecting-IP`), trusted only for requests that really come from it. In a test, AI-written limits
+  were correct code that broke behind the proxy because the agent was not told where the app runs.
 - In the Xint.io 2026 analysis of AI-written code, resource exhaustion / DoS findings (missing rate limits
   among them) were the largest group. Do not mark this check OK without seeing the code that enforces it.
 
@@ -158,14 +183,19 @@ Contents: A. Access and data (1–3) · B. Input (4–7) · C. Abuse (8–11) ·
 - Normalising limits repeated claims from one mailbox; it does not prove who a person is.
 - Only relevant when something of value is given per account. Otherwise mark it low severity.
 
-**11. Disposable e-mails are rejected**
+**11. Disposable e-mails and typos are rejected**
 - Is the address validated on the server at sign-up and in lead forms: syntax, a domain that can receive
   mail (follow SMTP rules: a missing MX record alone is not a reason to reject, mail can fall back to the
   address record), not a disposable-mailbox domain (a maintained disposable-domain list or a verification
   service such as ZeroBounce)? Treat this as an extra layer that sometimes gets it wrong.
 - Is the address confirmed by a click in a confirmation e-mail before a reward is unlocked or further
   e-mails are sent?
-- Why it matters: bounces damage the sender reputation and deliverability to real customers.
+- Typos in the domain (`gmial.com`, `gmail.co`, `gnail.com`): does the app warn and suggest the fix
+  ("Did you mean gmail.com?") without changing the address on its own? Verification services such as
+  ZeroBounce return both a disposable flag and a typo suggestion. In a test of 12 AI-built versions of one
+  app, a typo passed in 12 and a disposable address in 11.
+- Why it matters: bounces damage the sender reputation and deliverability to real customers, and a person
+  with a typo never gets anything, not even the invoice.
 
 ## D. Deploy and operations
 
@@ -178,7 +208,13 @@ Contents: A. Access and data (1–3) · B. Input (4–7) · C. Abuse (8–11) ·
 - From the repository you can see CI config and branch conventions; branch protection itself usually
   needs the user to look in the hosting settings ("Test it yourself").
 
-**13. Dependencies are real and without known holes** (OWASP A03:2025, software supply chain)
+**13. Dependencies are real, without known holes, and new versions wait** (OWASP A03:2025, software supply chain)
+- The common attack now: a stolen maintainer account publishes a malicious version of a popular package
+  (in 2026 for example axios on npm, packages on PyPI and Packagist). Installing it is enough to steal the
+  keys from `.env`. Such versions are usually caught within hours, so a release cooldown helps: pnpm
+  `minimumReleaseAge`, uv `exclude-newer`, or the equivalent of the package manager in use. Is one set?
+- Do dependency install scripts run only for packages explicitly allowed (pnpm blocks them unless they
+  are on its allow list; npm needs `ignore-scripts`)? If not, propose the setting.
 - Every dependency exists in the registry, is not a typo of a well-known package, was not created
   very recently with almost no downloads (AI models hallucinate package names and attackers register
   them: slopsquatting), and is actually used.
@@ -200,6 +236,8 @@ Contents: A. Access and data (1–3) · B. Input (4–7) · C. Abuse (8–11) ·
   sources (OSV.dev, NVD, WPScan for WordPress, endoflife.date) and notifies the owner, or at least
   automatic security updates and Dependabot/Renovate for the repo?
 - If there is none, propose one (a daily cron script that only notifies, never updates on its own).
+- WordPress: hours matter. Per Patchstack (2026), about half of serious holes are exploited within 24 hours,
+  the most exploited ones typically within 5. Without automatic updates there is no time to react.
 
 **15. Headers and HTTPS**
 - HTTP redirects to HTTPS; `Strict-Transport-Security` set (without preload it does not protect the very
@@ -217,7 +255,32 @@ Contents: A. Access and data (1–3) · B. Input (4–7) · C. Abuse (8–11) ·
 
 **16. Errors and crashes: the owner knows first, the user never sees a stack trace** (OWASP A10:2025)
 - Production error pages and API error responses contain no stack traces, file paths, SQL, versions.
-- Errors are caught and logged; nothing fails open (an exception in an auth check must deny, not allow).
+- Errors are caught and logged. What the app allows when something fails is check 17.
 - Error tracking exists (for example Sentry) on server and client, scrubbed of passwords, tokens and
   personal data, with a notification to the owner (e-mail, Telegram, Slack).
 - Logs do not contain secrets or full personal data.
+
+**17. When something fails, the app locks, not unlocks** (OWASP A10:2025, fail open)
+- Find the places that decide access or money: login, members area, subscription checks, payments and
+  webhooks, limits. For each: what happens when the call fails, times out, returns an error or an empty
+  response? It must deny. In a test, a members area still showed the account when the server returned an
+  error.
+- Forms with a password use `method="post"` in the HTML itself, so they stay POST when JavaScript does not
+  load. In the same test a form without JavaScript sent the password in the URL, where it lands in browser
+  history and server logs.
+- Passwords and tokens never end up in URLs, logs or error reports.
+- Agents test the happy path. Treat every `catch` around an auth or payment decision as a place to read.
+- Manual test for "Test it yourself": disable JavaScript in the browser, sign in with a test account and look
+  at the address bar; then re-enable JavaScript and change that test password.
+
+**18. You know when you are attacked** (OWASP A09:2025, logging and alerting failures)
+- Bots probe every site: in one trap over 2 000 requests in the first week, among them 58 WordPress login
+  attempts on a site without WordPress. Is anyone watching?
+- Security events logged without passwords and personal data: failed logins, exceeded limits, denied
+  access. An alert to the owner on an unusual spike (e-mail, Telegram, Slack).
+- Blocking of obvious probes: on an own server fail2ban (or similar) for IPs that request `/.env`, `/.git`,
+  `/wp-login.php`, `/xmlrpc.php` or fail login repeatedly; on Cloudflare or other hosting, firewall (WAF)
+  rules for the same paths. Behind a proxy, block the real client IP, never the proxy's, and do not lock
+  the owner out.
+- From the repository you usually see only the app's logging; the server and hosting side goes under
+  "Test it yourself" (where the access logs are, whether probes for `/.env` or `wp-login` appear there).
