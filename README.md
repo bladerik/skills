@@ -8,7 +8,7 @@ Agent skills for people who build with AI, from [Coding Fry](https://codingfry.s
 
 | Skill | What it does |
 | --- | --- |
-| [`prelaunch-security-check`](plugins/engineering/skills/prelaunch-security-check/SKILL.md) | Checks an AI-built app against 16 security points before launch, read-only, and writes a plain-language report with fixes. |
+| [`prelaunch-security-check`](plugins/engineering/skills/prelaunch-security-check/SKILL.md) | Checks an AI-built app against 18 security points before launch, read-only, and writes a plain-language report with fixes. |
 
 **Marketing** (plugin `marketing`): coming next.
 

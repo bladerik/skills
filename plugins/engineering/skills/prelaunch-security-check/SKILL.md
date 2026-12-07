@@ -1,12 +1,12 @@
 ---
 name: prelaunch-security-check
-description: Runs a read-only, 16-point security check on an AI-built (vibe-coded) web app or website before it goes live, then writes a plain-language report with severity and fixes and offers to fix findings one at a time. Covers access control, leaked keys, public files, XSS and SQL injection, uploads, prompt injection, input limits, rate limiting, AI spend caps, e-mail aliases, disposable e-mails, review before deploy, dependencies, server patching, security headers and error handling. Use when the user asks for a security check or audit, asks whether their app is safe to launch, or is about to deploy an app to real users.
+description: Runs a read-only, 18-point security check on an AI-built (vibe-coded) web app or website before it goes live, then writes a plain-language report with severity and fixes and offers to fix findings one at a time. Covers access control, leaked keys, public files, XSS and SQL injection, uploads, prompt injection, input limits, rate limiting, AI spend caps, e-mail aliases, disposable e-mails, review before deploy, dependencies, server patching, security headers, error handling, failing closed and attack monitoring. Use when the user asks for a security check or audit, asks whether their app is safe to launch, or is about to deploy an app to real users.
 disable-model-invocation: true
 ---
 
 # Prelaunch security check
 
-16 checks for an app built with AI, run before real people use it. The human-readable version with
+18 checks for an app built with AI, run before real people use it. The human-readable version with
 manual tests (in Slovak) is at https://codingfry.sk/checklist/bezpecnost.
 
 The user is often not a programmer. They built the app with an AI and want to know whether it is safe
@@ -46,13 +46,15 @@ step by step.
 Find out, from the repository first and from the user only if it is unclear:
 
 - What the app does and what data it holds (customer names, e-mails, payments, health data, nothing).
-- The stack: framework, database, auth provider, hosting, whether it calls a paid AI API.
+- The stack: framework, database, auth provider, whether it calls a paid AI API.
+- Where it runs: hosting or own server, and whether Cloudflare or another proxy sits in front of it.
+  Checks 3, 8 and 18 depend on it: code that is right on its own can break behind a proxy.
 - Whether it is already live and at which address.
 
 Skip any check that cannot apply (no uploads means check 5 is `Not applicable`) and say so in the report
 instead of padding it.
 
-## Step 2: run the 16 checks
+## Step 2: run the 18 checks
 
 Read [references/checks.md](references/checks.md) and work through every check in order. Each one lists
 where to look and what counts as a problem. For each check decide `OK`, `Problem`, `Could not verify` or
@@ -61,30 +63,32 @@ where to look and what counts as a problem. For each check decide `OK`, `Problem
 | # | Check | Group |
 |---|-------|-------|
 | 1 | The server verifies who you are and what you may do | Access and data |
-| 2 | Keys are not in the browser; a leaked key is revoked and replaced | Access and data |
+| 2 | Keys are not in the browser or in git (`.env` copies); a leaked key is revoked and replaced | Access and data |
 | 3 | Nothing sensitive is publicly reachable | Access and data |
 | 4 | User text is displayed as text, not as code (XSS, SQL injection) | Input |
 | 5 | File uploads have rules | Input |
 | 6 | An AI that reads foreign text has no more rights than the user | Input |
 | 7 | Every input has a size limit | Input |
-| 8 | Forms and login are rate limited | Abuse |
+| 8 | Forms and login are rate limited, with the real client IP | Abuse |
 | 9 | The AI bill has a ceiling | Abuse |
 | 10 | One mailbox, one reward (e-mail aliases) | Abuse |
-| 11 | Disposable e-mails are rejected | Abuse |
+| 11 | Disposable e-mails and typos are rejected | Abuse |
 | 12 | Nothing reaches production without a check | Deploy and operations |
-| 13 | Dependencies are real and without known holes | Deploy and operations |
+| 13 | Dependencies are real, without known holes, and new versions wait | Deploy and operations |
 | 14 | The server has a watchman (patches and end-of-life versions) | Deploy and operations |
 | 15 | Security headers and HTTPS | Deploy and operations |
 | 16 | Errors reach the owner; users never see a stack trace | Deploy and operations |
+| 17 | When something fails, the app locks, not unlocks | Deploy and operations |
+| 18 | You know when you are attacked | Deploy and operations |
 
 ## Step 3: the report
 
 Write the report in the user's language, in this shape:
 
-1. **Result in one or two sentences**: whether, within the scope of these 16 checks, you found a blocking
+1. **Result in one or two sentences**: whether, within the scope of these 18 checks, you found a blocking
    problem, what stayed unverified, and what needs an expert. Never give a security guarantee or a general
    approval to launch.
-2. **Summary table** of all 16 checks: number, name, status (`OK`, `Problem`, `Could not verify`,
+2. **Summary table** of all 18 checks: number, name, status (`OK`, `Problem`, `Could not verify`,
    `Not applicable`), highest severity found.
 3. **Findings**, most severe first. For each:
    - severity: `Critical` (someone can read or change other people's data, take over an account, or run
