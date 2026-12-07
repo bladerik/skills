@@ -42,12 +42,14 @@ Contents: A. Access and data (1–3) · B. Input (4–7) · C. Abuse (8–11) ·
   In a test where an AI agent built the same app 12 times, such a copy would have been committed in all 12,
   and 8 independent AI code reviews missed it. Recommend `.env*` and `*.env` with the exception
   `!.env.example`, and an `.env.example` that holds key names only, no values. Check with
-  `git check-ignore -v '.env copy' '.env (1)' '.env~' backup.env` (it works for names that do not exist) and
-  list real copies in the working tree by name only (`git ls-files --others --exclude-standard | grep -i env`);
-  never open them.
+  `git check-ignore -v --no-index '.env copy' '.env (1)' '.env~' backup.env` (it works for names that do not
+  exist). List real copies by name only: untracked (`git ls-files --others | grep -i env`), tracked
+  (`git ls-files | grep -i env`) and in history (`git log --all --name-only --format= | grep -i env | sort -u`).
+  Never open them, and leave them out of every content scan; report a tracked or historical copy as a leak.
 - Recommend a secret scan before commit and in CI (gitleaks or trufflehog) and GitHub push protection.
-  Say what push protection does not do: it only blocks keys of a known format, not the user's own passwords,
-  and nothing stops a manual push from the editor.
+  Say what push protection does not do: by default it blocks mainly keys of known services, usually not the
+  user's own passwords (generic and custom patterns depend on the repository settings and plan). It applies
+  to pushes from the editor too, nothing else on the way does.
 - Any secret that reached a public place (git history of a public repo, client bundle, a log) must be
   **revoked at the provider and replaced with a new one**. Deleting the line or rewriting history is not enough; the old key stays valid until it is revoked. Say this explicitly.
 - Publishable keys (Supabase anon key, Stripe publishable key, public analytics IDs) are fine in the
@@ -58,7 +60,7 @@ Contents: A. Access and data (1–3) · B. Input (4–7) · C. Abuse (8–11) ·
   `.env.backup`, `.env.old`), `.git`, database dumps and backups (`*.sql`, `*.sqlite`, `*.bak`, `*.zip`),
   logs, agent instruction files (`CLAUDE.md`, `AGENTS.md`: bots request them, and some people keep
   passwords there).
-- Bots find a new site within a minute through Certificate Transparency logs, even on an unguessable
+- Bots find a new site within a minute through Certificate Transparency logs (when the certificate names the host), even on an unguessable
   subdomain that was never published. In one trap the first bot came within a minute, the first `/.env`
   request after 58 minutes, and over 1 000 of 2 000 requests in the first week looked for secret files.
 - Debug and test pages, `phpinfo`, admin panels and dashboards without authentication.
@@ -69,8 +71,9 @@ Contents: A. Access and data (1–3) · B. Input (4–7) · C. Abuse (8–11) ·
 - Debug mode switched off in production config. Default credentials changed. Storage buckets not public by accident.
 - Code review cannot see the server or the hosting. Recommend an automatic check after every deploy (in CI
   or a post-deploy step) that requests `/.env` and its copies, `/.git/config`, `/CLAUDE.md`, `/AGENTS.md` and
-  backups on the live address and fails the deploy if any returns content. The manual version goes under
-  "Test it yourself".
+  backups on the live address, signed out, and fails the deploy if any returns the file itself (not an error
+  page or the app's normal page, which SPAs serve for unknown paths). Report status and URL only, never the
+  response body. The manual version (in a private window) goes under "Test it yourself".
 
 ## B. Input
 
@@ -213,8 +216,9 @@ Contents: A. Access and data (1–3) · B. Input (4–7) · C. Abuse (8–11) ·
   (in 2026 for example axios on npm, packages on PyPI and Packagist). Installing it is enough to steal the
   keys from `.env`. Such versions are usually caught within hours, so a release cooldown helps: pnpm
   `minimumReleaseAge`, uv `exclude-newer`, or the equivalent of the package manager in use. Is one set?
-- Do dependency install scripts run only for packages explicitly allowed (pnpm blocks them unless they
-  are on its allow list; npm needs `ignore-scripts`)? If not, propose the setting.
+- Do dependency install scripts run only for packages explicitly allowed (pnpm 10+ blocks them unless they
+  are allowed in its build settings; npm needs `ignore-scripts`)? If not, propose the setting. uv only gives
+  the cooldown here; building Python packages from source is a separate setting (`no-build`).
 - Every dependency exists in the registry, is not a typo of a well-known package, was not created
   very recently with almost no downloads (AI models hallucinate package names and attackers register
   them: slopsquatting), and is actually used.
@@ -237,7 +241,7 @@ Contents: A. Access and data (1–3) · B. Input (4–7) · C. Abuse (8–11) ·
   automatic security updates and Dependabot/Renovate for the repo?
 - If there is none, propose one (a daily cron script that only notifies, never updates on its own).
 - WordPress: hours matter. Per Patchstack (2026), about half of serious holes are exploited within 24 hours,
-  the most exploited ones typically within 5. Without automatic updates there is no time to react.
+  the most exploited ones within 5 (an activity-weighted median). Without automatic updates there is no time to react.
 
 **15. Headers and HTTPS**
 - HTTP redirects to HTTPS; `Strict-Transport-Security` set (without preload it does not protect the very
@@ -270,8 +274,9 @@ Contents: A. Access and data (1–3) · B. Input (4–7) · C. Abuse (8–11) ·
   history and server logs.
 - Passwords and tokens never end up in URLs, logs or error reports.
 - Agents test the happy path. Treat every `catch` around an auth or payment decision as a place to read.
-- Manual test for "Test it yourself": disable JavaScript in the browser, sign in with a test account and look
-  at the address bar; then re-enable JavaScript and change that test password.
+- Manual test for "Test it yourself": on a staging copy, disable JavaScript in the browser, sign in with a
+  test account and look at the address bar right away; if the app redirects, check the browser history for
+  the last minute. Then re-enable JavaScript and change that test password.
 
 **18. You know when you are attacked** (OWASP A09:2025, logging and alerting failures)
 - Bots probe every site: in one trap over 2 000 requests in the first week, among them 58 WordPress login
@@ -280,7 +285,9 @@ Contents: A. Access and data (1–3) · B. Input (4–7) · C. Abuse (8–11) ·
   access. An alert to the owner on an unusual spike (e-mail, Telegram, Slack).
 - Blocking of obvious probes: on an own server fail2ban (or similar) for IPs that request `/.env`, `/.git`,
   `/wp-login.php`, `/xmlrpc.php` or fail login repeatedly; on Cloudflare or other hosting, firewall (WAF)
-  rules for the same paths. Behind a proxy, block the real client IP, never the proxy's, and do not lock
-  the owner out.
+  rules for the same paths. Behind a proxy, block the real client IP at the proxy or WAF, never the proxy's,
+  and do not lock the owner out. Paths the app really uses (a real WordPress login) get a rate limit, not a
+  block.
 - From the repository you usually see only the app's logging; the server and hosting side goes under
-  "Test it yourself" (where the access logs are, whether probes for `/.env` or `wp-login` appear there).
+  "Test it yourself" (where the access logs are, whether probes for `/.env` or `wp-login` appear there; on
+  Cloudflare all traffic is in Security Analytics, Security Events shows only what it acted on).
