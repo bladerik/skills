@@ -43,12 +43,15 @@ Contents: A. Access and data (1–3) · B. Input (4–7) · C. Abuse (8–11) ·
   and 8 independent AI code reviews missed it. Recommend `.env*` and `*.env` with the exception
   `!.env.example`, and an `.env.example` that holds key names only, no values. Check with
   `git check-ignore -v --no-index '.env copy' '.env (1)' '.env~' backup.env` (it works for names that do not
-  exist). List real copies by name only: untracked (`git ls-files --others | grep -i env`), tracked
+  exist). List real copies by file name only (match names containing `.env` or ending in `env`, not folders
+  such as `node_modules/dotenv`): untracked (`git ls-files --others --exclude-standard`), ignored
+  (`git ls-files --others --ignored --exclude-standard --directory`), tracked
   (`git ls-files | grep -i env`) and in history (`git log --all --name-only --format= | grep -i env | sort -u`).
   Never open them, and leave them out of every content scan; report a tracked or historical copy as a leak.
 - Recommend a secret scan before commit and in CI (gitleaks or trufflehog) and GitHub push protection.
   Say what push protection does not do: by default it blocks mainly keys of known services, usually not the
-  user's own passwords (generic and custom patterns depend on the repository settings and plan). It applies
+  user's own passwords (generic and custom patterns depend on the repository settings and plan); on a private
+  repository of a free account it usually does not run at all. It applies
   to pushes from the editor too, nothing else on the way does.
 - Any secret that reached a public place (git history of a public repo, client bundle, a log) must be
   **revoked at the provider and replaced with a new one**. Deleting the line or rewriting history is not enough; the old key stays valid until it is revoked. Say this explicitly.
@@ -213,7 +216,7 @@ Contents: A. Access and data (1–3) · B. Input (4–7) · C. Abuse (8–11) ·
 
 **13. Dependencies are real, without known holes, and new versions wait** (OWASP A03:2025, software supply chain)
 - The common attack now: a stolen maintainer account publishes a malicious version of a popular package
-  (in 2026 for example axios on npm, packages on PyPI and Packagist). Installing it is enough to steal the
+  (in 2026 for example axios on npm and packages on PyPI). Installing it is enough to steal the
   keys from `.env`. Such versions are usually caught within hours, so a release cooldown helps: pnpm
   `minimumReleaseAge`, uv `exclude-newer`, or the equivalent of the package manager in use. Is one set?
 - Do dependency install scripts run only for packages explicitly allowed (pnpm 10+ blocks them unless they
@@ -241,7 +244,7 @@ Contents: A. Access and data (1–3) · B. Input (4–7) · C. Abuse (8–11) ·
   automatic security updates and Dependabot/Renovate for the repo?
 - If there is none, propose one (a daily cron script that only notifies, never updates on its own).
 - WordPress: hours matter. Per Patchstack (2026), about half of serious holes are exploited within 24 hours,
-  the most exploited ones within 5 (an activity-weighted median). Without automatic updates there is no time to react.
+  and for the most exploited ones half of the attacks came within 5 hours. Without automatic updates there is no time to react.
 
 **15. Headers and HTTPS**
 - HTTP redirects to HTTPS; `Strict-Transport-Security` set (without preload it does not protect the very
@@ -275,8 +278,9 @@ Contents: A. Access and data (1–3) · B. Input (4–7) · C. Abuse (8–11) ·
 - Passwords and tokens never end up in URLs, logs or error reports.
 - Agents test the happy path. Treat every `catch` around an auth or payment decision as a place to read.
 - Manual test for "Test it yourself": on a staging copy, disable JavaScript in the browser, sign in with a
-  test account and look at the address bar right away; if the app redirects, check the browser history for
-  the last minute. Then re-enable JavaScript and change that test password.
+  test account and look at the address bar right away. If the form does not render without JavaScript or the
+  app redirects at once, the test says nothing; check `method="post"` in the code instead. Then re-enable
+  JavaScript and change that test password.
 
 **18. You know when you are attacked** (OWASP A09:2025, logging and alerting failures)
 - Bots probe every site: in one trap over 2 000 requests in the first week, among them 58 WordPress login
@@ -284,7 +288,7 @@ Contents: A. Access and data (1–3) · B. Input (4–7) · C. Abuse (8–11) ·
 - Security events logged without passwords and personal data: failed logins, exceeded limits, denied
   access. An alert to the owner on an unusual spike (e-mail, Telegram, Slack).
 - Blocking of obvious probes: on an own server fail2ban (or similar) for IPs that request `/.env`, `/.git`,
-  `/wp-login.php`, `/xmlrpc.php` or fail login repeatedly; on Cloudflare or other hosting, firewall (WAF)
+  `/wp-login.php`, `/xmlrpc.php` (on a site without WordPress) or fail login repeatedly; on Cloudflare or other hosting, firewall (WAF)
   rules for the same paths. Behind a proxy, block the real client IP at the proxy or WAF, never the proxy's,
   and do not lock the owner out. Paths the app really uses (a real WordPress login) get a rate limit, not a
   block.
