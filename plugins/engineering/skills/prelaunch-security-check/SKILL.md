@@ -77,13 +77,39 @@ where to look and what counts as a problem. For each check decide `OK`, `Problem
 | 15 | Security headers and HTTPS | Deploy and operations |
 | 16 | Errors reach the owner; users never see a stack trace | Deploy and operations |
 
+## Step 2b: try to disprove every Problem before you report it
+
+A false alarm costs the user more than a missed hardening tip: they lose trust in the whole report. So,
+before a check becomes `Problem`, go back to it once more and try to prove yourself wrong. Still
+read-only: read code and config, run nothing.
+
+1. **Follow the whole path.** From where the input arrives (route, form handler, webhook) to where the
+   harm would happen (the database write, the file store, the sent e-mail). A guard often sits elsewhere:
+   middleware, a wrapper, a database rule (RLS), a validation schema, the framework's default escaping,
+   the host's config (`_headers`, `vercel.json`, `netlify.toml`), a gateway in front.
+2. **Name the one thing that makes it real.** Write the concrete scenario in one sentence: who does what
+   and what happens. If you cannot write it from the code you read, it is not a `Problem`.
+3. **Live settings are not code.** If the risk depends on a value you cannot see (an environment
+   variable, a dashboard setting, the provider's own limits), the status is `Could not verify` and the
+   test goes into "Test it yourself", not `Problem`.
+4. **Rate it by what it does today**, not by what it could become. A hole that only opens if somebody
+   later changes the code is `Low` hardening, and you say so.
+5. **Drop what does not survive.** A finding that turned out wrong is not mentioned as a finding. If it
+   was a close call, one line under "What is fine" says what you checked and why it holds.
+
+Also check the opposite direction once: a setting that blocks a feature the app clearly uses (a
+`Permissions-Policy` that denies the microphone on a page that records audio, a CSP that blocks the
+app's own API) is a finding too, a broken feature rather than a hole.
+
 ## Step 3: the report
 
 Write the report in the user's language, in this shape:
 
 1. **Result in one or two sentences**: whether, within the scope of these 16 checks, you found a blocking
    problem, what stayed unverified, and what needs an expert. Never give a security guarantee or a general
-   approval to launch.
+   approval to launch. Then one sentence on the scope: these 16 checks look for the common launch
+   mistakes; they do not hunt for logic bugs specific to this app (a wrong price, one user's action
+   changing another's record through a chain of steps). Those need a deeper audit or an expert.
 2. **Summary table** of all 16 checks: number, name, status (`OK`, `Problem`, `Could not verify`,
    `Not applicable`), highest severity found.
 3. **Findings**, most severe first. For each:
